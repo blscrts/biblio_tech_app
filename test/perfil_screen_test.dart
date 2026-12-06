@@ -1,24 +1,66 @@
 // Pruebas del módulo "Perfil de usuario" de BiblioGest.
 // Ejecutar con: flutter test test/perfil_screen_test.dart --reporter expanded
 //
+// Estas pruebas NO usan la API real: usan una API simulada (FakeApiService)
+// que responde datos fijos. Así no dependen del servidor ni de internet.
+//
 // IMPORTANTE: si el nombre de tu proyecto en pubspec.yaml (campo "name:")
 // no es biblio_tech_app, cambia el nombre del paquete en los imports.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:biblio_tech_app/models/institucion.dart';
+import 'package:biblio_tech_app/models/usuario.dart';
 import 'package:biblio_tech_app/screens/perfil_screen.dart';
+import 'package:biblio_tech_app/services/api_service.dart';
 import 'package:biblio_tech_app/widgets/password_field.dart';
 import 'package:biblio_tech_app/widgets/primary_button.dart';
 
-/// Monta la pantalla con tamaño de celular para que todo sea visible.
-Future<void> cargarPerfil(WidgetTester tester) async {
+/// API simulada: devuelve datos fijos y recuerda qué institución se guardó.
+class FakeApiService implements ApiService {
+  int? ultimaInstitucionGuardada;
+
+  @override
+  Future<List<Institucion>> obtenerInstituciones() async => const [
+        Institucion(id: 1, nombre: 'Biblioteca municipal'),
+        Institucion(id: 2, nombre: 'Biblioteca escolar'),
+        Institucion(id: 3, nombre: 'Biblioteca universitaria'),
+        Institucion(id: 4, nombre: 'Centro comunitario'),
+        Institucion(id: 5, nombre: 'Biblioteca parroquial'),
+        Institucion(id: 6, nombre: 'Otro'),
+      ];
+
+  @override
+  Future<Usuario> obtenerUsuario(int id) async => const Usuario(
+        id: 1,
+        nombres: 'Ana María',
+        apellidos: 'Torres Rojas',
+      );
+
+  @override
+  Future<Usuario> actualizarInstitucion(int id, int institucionId) async {
+    ultimaInstitucionGuardada = institucionId;
+    return Usuario(
+      id: id,
+      nombres: 'Ana María',
+      apellidos: 'Torres Rojas',
+      institucionId: institucionId,
+    );
+  }
+}
+
+/// Monta la pantalla con tamaño de celular y espera a que cargue los datos.
+Future<FakeApiService> cargarPerfil(WidgetTester tester) async {
   tester.view.physicalSize = const Size(1080, 2700); // 360 x 900 lógicos
   tester.view.devicePixelRatio = 3.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 
-  await tester.pumpWidget(const MaterialApp(home: PerfilScreen()));
+  final api = FakeApiService();
+  await tester.pumpWidget(MaterialApp(home: PerfilScreen(api: api)));
+  await tester.pumpAndSettle(); // espera a que termine la "carga"
+  return api;
 }
 
 /// Busca el TextField interno que muestra el texto indicado.
@@ -43,8 +85,9 @@ void main() {
         (tester) async {
       await cargarPerfil(tester);
 
-      final nombres = tester.widget<TextField>(campoConTexto('Nombres'));
-      final apellidos = tester.widget<TextField>(campoConTexto('Apellidos'));
+      final nombres = tester.widget<TextField>(campoConTexto('Ana María'));
+      final apellidos =
+          tester.widget<TextField>(campoConTexto('Torres Rojas'));
 
       expect(nombres.readOnly, isTrue);
       expect(apellidos.readOnly, isTrue);
@@ -54,7 +97,7 @@ void main() {
         (tester) async {
       await cargarPerfil(tester);
 
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.tap(find.byType(DropdownButtonFormField<Institucion>));
       await tester.pumpAndSettle();
 
       expect(find.text('Biblioteca municipal'), findsOneWidget);
@@ -69,7 +112,7 @@ void main() {
         (tester) async {
       await cargarPerfil(tester);
 
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.tap(find.byType(DropdownButtonFormField<Institucion>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Centro comunitario').last);
       await tester.pumpAndSettle();
@@ -104,7 +147,7 @@ void main() {
 
     testWidgets('CP-06: guardar sin institución muestra un aviso',
         (tester) async {
-      await cargarPerfil(tester);
+      final api = await cargarPerfil(tester);
 
       await tester.tap(find.text('Guardar cambios'));
       await tester.pump();
@@ -114,21 +157,24 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Cambios guardados'), findsNothing);
+      expect(api.ultimaInstitucionGuardada, isNull); // no se envió nada
     });
 
     testWidgets('CP-07: guardar con institución confirma los cambios',
         (tester) async {
-      await cargarPerfil(tester);
+      final api = await cargarPerfil(tester);
 
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.tap(find.byType(DropdownButtonFormField<Institucion>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Biblioteca escolar').last);
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Guardar cambios'));
-      await tester.pump();
+      await tester.pump(); // inicia el guardado
+      await tester.pump(); // termina y muestra el mensaje
 
       expect(find.text('Cambios guardados'), findsOneWidget);
+      expect(api.ultimaInstitucionGuardada, 2); // id de "Biblioteca escolar"
     });
   });
 

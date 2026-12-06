@@ -1,15 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_input_decoration.dart';
 
-<<<<<<< HEAD
-<<<<<<< HEAD
 /// Campo de texto reutilizable
-=======
-/// Campo de texto reutilizable. Con [readOnly] se ve gris, como en el diseño.
->>>>>>> origin/login-giorgia
-=======
-/// Campo de texto reutilizable
->>>>>>> origin/inicio-hairo
 class AppTextField extends StatelessWidget {
   const AppTextField({
     super.key,
