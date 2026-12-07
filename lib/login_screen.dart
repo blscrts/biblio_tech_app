@@ -8,7 +8,7 @@ import 'widgets/password_field.dart';
 import 'widgets/primary_button.dart';
 
 /// Pantalla de Inicio de Sesión de BiblioGest.
-/// Valida credenciales consultando directamente la colección 'usuarios' en Cloud Firestore.
+/// Valida correo y contraseña consultando directamente la colección 'usuarios' en Cloud Firestore.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -31,7 +31,7 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  /// Método asíncrono que consulta Cloud Firestore para validar el acceso.
+  /// Método asíncrono que consulta Cloud Firestore para validar correo y contraseña.
   /// Incluye validación de campos vacíos y manejo de excepciones (try-catch).
   Future<void> _iniciarSesion() async {
     final correo = _emailController.text.trim();
@@ -49,7 +49,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _cargando = true);
 
     try {
-      // 2. Consulta a la colección 'usuarios' en Cloud Firestore
+      // 2. Consulta a la colección 'usuarios' en Cloud Firestore por correo
       final consulta = await FirebaseFirestore.instance
           .collection('usuarios')
           .where('correo', isEqualTo: correo)
@@ -67,6 +67,7 @@ class _LoginScreenState extends State<LoginScreen> {
       } else {
         final datosUsuario = consulta.docs.first.data();
         final bool estaActivo = datosUsuario['activo'] ?? false;
+        final String passwordGuardada = (datosUsuario['password'] ?? '').toString();
         final String nombre = datosUsuario['nombres'] ?? 'Usuario';
         final String rol = datosUsuario['rol'] ?? 'Lector';
         final String institucion =
@@ -77,12 +78,23 @@ class _LoginScreenState extends State<LoginScreen> {
             'Tu cuenta se encuentra inactiva. Contacta al administrador.',
             Colors.red.shade700,
           );
+        } else if (passwordGuardada.isNotEmpty && password != passwordGuardada) {
+          // 4. Validación de contraseña contra el campo 'password' de Firebase
+          _mostrarMensaje(
+            'Contraseña incorrecta. Verifica tus credenciales.',
+            Colors.red.shade700,
+          );
         } else {
           // Acceso exitoso mostrando datos traídos desde la nube
           _mostrarMensaje(
             '¡Bienvenido $nombre! ($rol - $institucion)',
             Colors.green.shade700,
           );
+
+          // Regresa a la pantalla principal si se abrió mediante navegación
+          if (Navigator.canPop(context)) {
+            Navigator.pop(context, datosUsuario);
+          }
         }
       }
     } on FirebaseException catch (e) {
