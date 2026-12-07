@@ -1,11 +1,8 @@
 // Pruebas del módulo "Perfil de usuario" de BiblioGest.
 // Ejecutar con: flutter test test/perfil_screen_test.dart --reporter expanded
 //
-// Estas pruebas NO usan la API real: usan una API simulada (FakeApiService)
-// que responde datos fijos. Así no dependen del servidor ni de internet.
-//
-// IMPORTANTE: si el nombre de tu proyecto en pubspec.yaml (campo "name:")
-// no es biblio_tech_app, cambia el nombre del paquete en los imports.
+// Estas pruebas NO usan la API real ni Firebase: usan una API simulada
+// (FakeApiService) y una sesión creada a mano.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +11,7 @@ import 'package:biblio_tech_app/models/institucion.dart';
 import 'package:biblio_tech_app/models/usuario.dart';
 import 'package:biblio_tech_app/screens/perfil_screen.dart';
 import 'package:biblio_tech_app/services/api_service.dart';
+import 'package:biblio_tech_app/services/sesion.dart';
 import 'package:biblio_tech_app/widgets/password_field.dart';
 import 'package:biblio_tech_app/widgets/primary_button.dart';
 
@@ -50,16 +48,34 @@ class FakeApiService implements ApiService {
   }
 }
 
-/// Monta la pantalla con tamaño de celular y espera a que cargue los datos.
-Future<FakeApiService> cargarPerfil(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(1080, 2700); // 360 x 900 lógicos
+/// Usuario de prueba que "inició sesión" (sin institución registrada).
+const usuarioPrueba = UsuarioSesion(
+  id: 'u1',
+  correo: 'ana@bibliogest.edu.pe',
+  nombres: 'Ana María',
+  apellidos: 'Torres Rojas',
+  rol: 'Lector',
+  institucion: 'Sin institución',
+);
+
+/// Monta la pantalla con tamaño de celular y espera a que cargue.
+/// Con usuario: null se prueba la pantalla SIN sesión iniciada.
+Future<FakeApiService> cargarPerfil(
+  WidgetTester tester, {
+  UsuarioSesion? usuario = usuarioPrueba,
+}) async {
+  tester.view.physicalSize = const Size(1080, 3600); // 360 x 1200 lógicos
   tester.view.devicePixelRatio = 3.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 
+  Sesion.cerrar();
+  if (usuario != null) Sesion.iniciar(usuario);
+  addTearDown(Sesion.cerrar);
+
   final api = FakeApiService();
   await tester.pumpWidget(MaterialApp(home: PerfilScreen(api: api)));
-  await tester.pumpAndSettle(); // espera a que termine la "carga"
+  await tester.pumpAndSettle();
   return api;
 }
 
@@ -178,8 +194,43 @@ void main() {
     });
   });
 
+  group('PerfilScreen - sesión', () {
+    testWidgets('CP-08: sin sesión no hay datos y no se puede guardar',
+        (tester) async {
+      await cargarPerfil(tester, usuario: null);
+
+      expect(find.text('Inicia sesión para ver los datos de tu perfil.'),
+          findsOneWidget);
+      expect(find.text('Ana María'), findsNothing);
+
+      final guardar = tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, 'Guardar cambios'),
+      );
+      expect(guardar.onPressed, isNull); // botón desactivado
+    });
+
+    testWidgets('CP-09: con sesión muestra los datos del usuario',
+        (tester) async {
+      await cargarPerfil(
+        tester,
+        usuario: const UsuarioSesion(
+          id: 'u1',
+          correo: 'ana@bibliogest.edu.pe',
+          nombres: 'Ana María',
+          apellidos: 'Torres Rojas',
+          institucion: 'Centro comunitario',
+        ),
+      );
+
+      expect(campoConTexto('Ana María'), findsOneWidget);
+      expect(campoConTexto('Torres Rojas'), findsOneWidget);
+      expect(find.text('Centro comunitario'), findsOneWidget); // preseleccionada
+      expect(find.text('Cerrar sesión'), findsOneWidget);
+    });
+  });
+
   group('Widget reutilizable', () {
-    testWidgets('CP-08: PrimaryButton muestra su texto y ejecuta onPressed',
+    testWidgets('CP-10: PrimaryButton muestra su texto y ejecuta onPressed',
         (tester) async {
       var veces = 0;
       await tester.pumpWidget(MaterialApp(

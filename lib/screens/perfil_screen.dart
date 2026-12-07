@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/institucion.dart';
 import '../services/api_service.dart';
+import '../services/sesion.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_dropdown_field.dart';
 import '../widgets/app_text_field.dart';
@@ -18,7 +19,7 @@ class PerfilScreen extends StatefulWidget {
   /// (Las pruebas envían uno falso para no depender del servidor.)
   final ApiService? api;
 
-  /// Usuario que se muestra. Más adelante vendrá del login.
+  /// Usuario de la API al que se guarda la institución (temporal).
   final int usuarioId;
 
   @override
@@ -30,7 +31,7 @@ class _PerfilScreenState extends State<PerfilScreen> {
 
   final _nombresCtrl = TextEditingController();
   final _apellidosCtrl = TextEditingController();
-  final _passwordCtrl = TextEditingController(text: '12345678');
+  final _passwordCtrl = TextEditingController();
 
   List<Institucion> _instituciones = [];
   Institucion? _institucion;
@@ -42,7 +43,7 @@ class _PerfilScreenState extends State<PerfilScreen> {
   @override
   void initState() {
     super.initState();
-    _cargarDatos();
+    _cargarInstituciones();
   }
 
   @override
@@ -53,7 +54,25 @@ class _PerfilScreenState extends State<PerfilScreen> {
     super.dispose();
   }
 
-  Future<void> _cargarDatos() async {
+  /// Busca en la lista la institución con ese nombre (sin distinguir mayúsculas).
+  Institucion? _buscarInstitucion(String? nombre) {
+    if (nombre == null) return null;
+    for (final i in _instituciones) {
+      if (i.nombre.toLowerCase() == nombre.trim().toLowerCase()) return i;
+    }
+    return null;
+  }
+
+  /// Llena (o vacía) los campos según haya o no sesión iniciada.
+  void _sincronizarCampos() {
+    final usuario = Sesion.actual.value;
+    _nombresCtrl.text = usuario?.nombres ?? '';
+    _apellidosCtrl.text = usuario?.apellidos ?? '';
+    _passwordCtrl.text = usuario == null ? '' : '********';
+    _institucion = _buscarInstitucion(usuario?.institucion);
+  }
+
+  Future<void> _cargarInstituciones() async {
     setState(() {
       _cargando = true;
       _error = null;
@@ -61,19 +80,10 @@ class _PerfilScreenState extends State<PerfilScreen> {
 
     try {
       final instituciones = await _api.obtenerInstituciones();
-      final usuario = await _api.obtenerUsuario(widget.usuarioId);
       if (!mounted) return;
-
-      Institucion? seleccionada;
-      for (final i in instituciones) {
-        if (i.id == usuario.institucionId) seleccionada = i;
-      }
-
       setState(() {
         _instituciones = instituciones;
-        _institucion = seleccionada;
-        _nombresCtrl.text = usuario.nombres;
-        _apellidosCtrl.text = usuario.apellidos;
+        _sincronizarCampos();
         _cargando = false;
       });
     } on ApiException catch (e) {
@@ -83,6 +93,11 @@ class _PerfilScreenState extends State<PerfilScreen> {
         _cargando = false;
       });
     }
+  }
+
+  void _cerrarSesion() {
+    Sesion.cerrar();
+    setState(_sincronizarCampos);
   }
 
   void _mostrarMensaje(String texto) {
@@ -137,7 +152,7 @@ class _PerfilScreenState extends State<PerfilScreen> {
             const SizedBox(height: 12),
             Text(_error!, textAlign: TextAlign.center),
             const SizedBox(height: 16),
-            PrimaryButton(text: 'Reintentar', onPressed: _cargarDatos),
+            PrimaryButton(text: 'Reintentar', onPressed: _cargarInstituciones),
           ],
         ),
       ),
@@ -145,6 +160,8 @@ class _PerfilScreenState extends State<PerfilScreen> {
   }
 
   Widget _formulario() {
+    final logueado = Sesion.actual.value != null;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: FormCard(
@@ -155,7 +172,15 @@ class _PerfilScreenState extends State<PerfilScreen> {
               // TODO: integrar image_picker
               onChangePhoto: () => _mostrarMensaje('Próximamente'),
             ),
-            const SizedBox(height: 12),
+            if (!logueado) ...[
+              const Text(
+                'Inicia sesión para ver los datos de tu perfil.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.primaryDark, fontSize: 16),
+              ),
+              const SizedBox(height: 12),
+            ] else
+              const SizedBox(height: 12),
             AppTextField(
               label: 'Nombres',
               controller: _nombresCtrl,
@@ -168,12 +193,21 @@ class _PerfilScreenState extends State<PerfilScreen> {
               readOnly: true,
             ),
             const SizedBox(height: 16),
-            AppDropdownField<Institucion>(
-              label: 'Institución o Espacio Comunitario',
-              items: _instituciones,
-              value: _institucion,
-              itemLabel: (i) => i.nombre,
-              onChanged: (v) => setState(() => _institucion = v),
+            // Sin sesión, la lista se ve apagada y no se puede tocar.
+            IgnorePointer(
+              ignoring: !logueado,
+              child: Opacity(
+                opacity: logueado ? 1 : 0.5,
+                child: AppDropdownField<Institucion>(
+                  // Al cambiar la sesión se reconstruye con su valor inicial.
+                  key: ValueKey(logueado),
+                  label: 'Institución o Espacio Comunitario',
+                  items: _instituciones,
+                  value: _institucion,
+                  itemLabel: (i) => i.nombre,
+                  onChanged: (v) => setState(() => _institucion = v),
+                ),
+              ),
             ),
             const SizedBox(height: 16),
             PasswordField(
@@ -183,7 +217,7 @@ class _PerfilScreenState extends State<PerfilScreen> {
             ),
             TextButton(
               // TODO: navegar a la pantalla de cambio de contraseña
-              onPressed: () {},
+              onPressed: logueado ? () {} : null,
               child: const Text(
                 'Cambiar contraseña',
                 style: TextStyle(color: AppColors.primaryDark, fontSize: 16),
@@ -192,8 +226,22 @@ class _PerfilScreenState extends State<PerfilScreen> {
             const SizedBox(height: 8),
             PrimaryButton(
               text: _guardando ? 'Guardando...' : 'Guardar cambios',
-              onPressed: _guardando ? null : _guardar,
+              onPressed: (!logueado || _guardando) ? null : _guardar,
             ),
+            const SizedBox(height: 8),
+            if (logueado)
+              TextButton(
+                onPressed: _cerrarSesion,
+                child: const Text(
+                  'Cerrar sesión',
+                  style: TextStyle(color: AppColors.primaryDark, fontSize: 16),
+                ),
+              )
+            else
+              PrimaryButton(
+                text: 'Iniciar sesión',
+                onPressed: () => Navigator.pushNamed(context, '/login'),
+              ),
           ],
         ),
       ),

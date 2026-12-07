@@ -6,6 +6,7 @@ import 'widgets/bibliogest_app_bar.dart';
 import 'widgets/form_card.dart';
 import 'widgets/password_field.dart';
 import 'widgets/primary_button.dart';
+import 'services/sesion.dart';
 
 /// Pantalla de Inicio de Sesión de BiblioGest.
 /// Valida credenciales consultando directamente la colección 'usuarios' en Cloud Firestore.
@@ -83,6 +84,15 @@ class _LoginScreenState extends State<LoginScreen> {
             '¡Bienvenido $nombre! ($rol - $institucion)',
             Colors.green.shade700,
           );
+                  Sesion.iniciar(UsuarioSesion(
+          id: consulta.docs.first.id,
+          correo: correo,
+          nombres: nombre,
+          apellidos: datosUsuario['apellidos'] ?? '',
+          rol: rol,
+          institucion: institucion,
+        ));
+        Navigator.pushNamedAndRemoveUntil(context, '/', (route) => false);
         }
       }
     } on FirebaseException catch (e) {
