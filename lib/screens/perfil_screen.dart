@@ -27,6 +27,17 @@ class PerfilScreen extends StatefulWidget {
 }
 
 class _PerfilScreenState extends State<PerfilScreen> {
+  /// Lista local que se usa cuando la API no responde,
+  /// para que el perfil se vea igual con los datos de la sesión.
+  static const _institucionesRespaldo = [
+    Institucion(id: 1, nombre: 'Biblioteca municipal'),
+    Institucion(id: 2, nombre: 'Biblioteca escolar'),
+    Institucion(id: 3, nombre: 'Biblioteca universitaria'),
+    Institucion(id: 4, nombre: 'Centro comunitario'),
+    Institucion(id: 5, nombre: 'Biblioteca parroquial'),
+    Institucion(id: 6, nombre: 'Otro'),
+  ];
+
   late final ApiService _api = widget.api ?? ApiService();
 
   final _nombresCtrl = TextEditingController();
@@ -38,7 +49,7 @@ class _PerfilScreenState extends State<PerfilScreen> {
 
   bool _cargando = true;
   bool _guardando = false;
-  String? _error;
+  bool _sinConexion = false;
 
   @override
   void initState() {
@@ -73,23 +84,25 @@ class _PerfilScreenState extends State<PerfilScreen> {
   }
 
   Future<void> _cargarInstituciones() async {
-    setState(() {
-      _cargando = true;
-      _error = null;
-    });
+    setState(() => _cargando = true);
 
     try {
       final instituciones = await _api.obtenerInstituciones();
       if (!mounted) return;
       setState(() {
         _instituciones = instituciones;
+        _sinConexion = false;
         _sincronizarCampos();
         _cargando = false;
       });
-    } on ApiException catch (e) {
+    } on ApiException {
+      // La API no responde: el perfil igual se muestra con los datos de la
+      // sesión, pero sin poder guardar cambios.
       if (!mounted) return;
       setState(() {
-        _error = e.mensaje;
+        _instituciones = _institucionesRespaldo;
+        _sinConexion = true;
+        _sincronizarCampos();
         _cargando = false;
       });
     }
@@ -133,28 +146,40 @@ class _PerfilScreenState extends State<PerfilScreen> {
         child: Center(
           child: _cargando
               ? const CircularProgressIndicator()
-              : _error != null
-                  ? _vistaError()
-                  : _formulario(),
+              : _formulario(),
         ),
       ),
     );
   }
 
-  Widget _vistaError() {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: FormCard(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.cloud_off, size: 48, color: AppColors.primaryDark),
-            const SizedBox(height: 12),
-            Text(_error!, textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            PrimaryButton(text: 'Reintentar', onPressed: _cargarInstituciones),
-          ],
-        ),
+  Widget _avisoSinConexion() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.orange.shade300),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Icon(Icons.cloud_off, color: Colors.orange.shade800),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Sin conexión con el servidor: por ahora no se pueden guardar cambios.',
+                ),
+              ),
+            ],
+          ),
+          TextButton(
+            onPressed: _cargarInstituciones,
+            child: const Text('Reintentar'),
+          ),
+        ],
       ),
     );
   }
@@ -172,6 +197,8 @@ class _PerfilScreenState extends State<PerfilScreen> {
               // TODO: integrar image_picker
               onChangePhoto: () => _mostrarMensaje('Próximamente'),
             ),
+            const SizedBox(height: 12),
+            if (_sinConexion) _avisoSinConexion(),
             if (!logueado) ...[
               const Text(
                 'Inicia sesión para ver los datos de tu perfil.',
@@ -179,8 +206,7 @@ class _PerfilScreenState extends State<PerfilScreen> {
                 style: TextStyle(color: AppColors.primaryDark, fontSize: 16),
               ),
               const SizedBox(height: 12),
-            ] else
-              const SizedBox(height: 12),
+            ],
             AppTextField(
               label: 'Nombres',
               controller: _nombresCtrl,
@@ -226,7 +252,8 @@ class _PerfilScreenState extends State<PerfilScreen> {
             const SizedBox(height: 8),
             PrimaryButton(
               text: _guardando ? 'Guardando...' : 'Guardar cambios',
-              onPressed: (!logueado || _guardando) ? null : _guardar,
+              onPressed:
+                  (!logueado || _guardando || _sinConexion) ? null : _guardar,
             ),
             const SizedBox(height: 8),
             if (logueado)

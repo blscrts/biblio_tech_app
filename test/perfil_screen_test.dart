@@ -48,6 +48,13 @@ class FakeApiService implements ApiService {
   }
 }
 
+/// API simulada que no responde (como si el servidor estuviera apagado).
+class ApiCaida extends FakeApiService {
+  @override
+  Future<List<Institucion>> obtenerInstituciones() async =>
+      throw ApiException('No se pudo conectar con el servidor');
+}
+
 /// Usuario de prueba que "inició sesión" (sin institución registrada).
 const usuarioPrueba = UsuarioSesion(
   id: 'u1',
@@ -63,6 +70,7 @@ const usuarioPrueba = UsuarioSesion(
 Future<FakeApiService> cargarPerfil(
   WidgetTester tester, {
   UsuarioSesion? usuario = usuarioPrueba,
+  FakeApiService? api,
 }) async {
   tester.view.physicalSize = const Size(1080, 3600); // 360 x 1200 lógicos
   tester.view.devicePixelRatio = 3.0;
@@ -73,10 +81,10 @@ Future<FakeApiService> cargarPerfil(
   if (usuario != null) Sesion.iniciar(usuario);
   addTearDown(Sesion.cerrar);
 
-  final api = FakeApiService();
-  await tester.pumpWidget(MaterialApp(home: PerfilScreen(api: api)));
+  final servicio = api ?? FakeApiService();
+  await tester.pumpWidget(MaterialApp(home: PerfilScreen(api: servicio)));
   await tester.pumpAndSettle();
-  return api;
+  return servicio;
 }
 
 /// Busca el TextField interno que muestra el texto indicado.
@@ -226,6 +234,39 @@ void main() {
       expect(campoConTexto('Torres Rojas'), findsOneWidget);
       expect(find.text('Centro comunitario'), findsOneWidget); // preseleccionada
       expect(find.text('Cerrar sesión'), findsOneWidget);
+    });
+  });
+
+  group('PerfilScreen - sin conexión', () {
+    testWidgets(
+        'CP-11: si la API no responde, muestra los datos de la sesión y no deja guardar',
+        (tester) async {
+      await cargarPerfil(
+        tester,
+        api: ApiCaida(),
+        usuario: const UsuarioSesion(
+          id: 'u1',
+          correo: 'ana@bibliogest.edu.pe',
+          nombres: 'Ana María',
+          apellidos: 'Torres Rojas',
+          institucion: 'Centro comunitario',
+        ),
+      );
+
+      // Los datos de la sesión se ven igual
+      expect(campoConTexto('Ana María'), findsOneWidget);
+      expect(find.text('Centro comunitario'), findsOneWidget);
+
+      // Aviso visible y botón de guardar desactivado
+      expect(
+        find.text(
+            'Sin conexión con el servidor: por ahora no se pueden guardar cambios.'),
+        findsOneWidget,
+      );
+      final guardar = tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, 'Guardar cambios'),
+      );
+      expect(guardar.onPressed, isNull);
     });
   });
 
