@@ -1,0 +1,41 @@
+# Compila el APK de BiblioGest en los servidores de GitHub.
+# Se ejecuta solo cada vez que se sube algo a la rama "integracion",
+# o a mano desde la pestaña Actions.
+name: Compilar APK
+
+on:
+  push:
+    branches: [integracion]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Instalar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Instalar Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+
+      - name: Instalar dependencias
+        run: flutter pub get
+
+      - name: Compilar APK
+        run: flutter build apk --release
+
+      - name: Guardar el APK para descargarlo
+        uses: actions/upload-artifact@v4
+        with:
+          name: bibliogest-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
